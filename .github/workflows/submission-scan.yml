@@ -61,8 +61,8 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/osv-scanner"
           gh release download -R ossf/scorecard -p 'scorecard_*_linux_amd64.tar.gz' -O - \
             | tar -xz -C "$RUNNER_TEMP/bin" scorecard
-          pipx install guarddog
-          docker pull -q clamav/clamav:1.5
+          pipx install --python 3.12 guarddog || echo 'GuardDog unavailable, continuing with other scanners'
+          docker pull -q clamav/clamav:1.5 || echo "Retry during scan"
 
       - name: Scan
         if: steps.find.outputs.count != '0'
@@ -138,7 +138,8 @@ jobs:
 
             # Scorecard reads the repository through the GitHub API; no clone needed.
             score=$(GITHUB_AUTH_TOKEN="$GH_TOKEN" timeout 600 scorecard --repo="github.com/$repo" \
-              --format=json 2>/dev/null | jq -r '.score // empty' 2>/dev/null) || true
+              --format=json 2>scorecard-errors.log | tee scorecard.json | jq -r '.score // empty' 2>/dev/null) || true
+            jq -c '{score, checks: [.checks[] | {name, score, reason}]}' scorecard.json || true
             if [ -n "$score" ]; then
               echo "- **OpenSSF Scorecard**: $score / 10 ([details](https://scorecard.dev/viewer/?uri=github.com/$repo))." >> report.md
             else
